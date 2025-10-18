@@ -1,0 +1,21 @@
+# Ambientes virtuais
+venv/
+ENV/
+.env/
+build-nuitka/
+__pycache__/
+
+# Cache do Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Banco de dados locais
+*.db
+*.sqlite3
+
+# Arquivos temporários
+*.log
+*.xlsx
+

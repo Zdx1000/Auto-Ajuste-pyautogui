@@ -1,0 +1,7 @@
+mss
+pytesseract
+Pillow
+pyautogui
+pandas
+openpyxl
+pygetwindow
