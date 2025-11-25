@@ -12,6 +12,7 @@ from servidor import (
     ConfigAutomacao,
     executar_ajuste,
     executar_ajuste_mult_UZ,
+    executar_matar_UZ,
     obter_config_padrao,
     AutomationControl,
     AutomateClient,
@@ -170,9 +171,12 @@ class PainelAutomacao(tk.Tk):
         ]
 
         self.inputs: dict[str, tk.Variable] = {}
+        self.labels: dict[str, ttk.Label] = {}
 
-        for idx, (label, attr) in enumerate(field_config):
-            ttk.Label(frame_principal, text=label).grid(row=idx, column=0, sticky="w")
+        for idx, (label_text, attr) in enumerate(field_config):
+            lbl = ttk.Label(frame_principal, text=label_text)
+            lbl.grid(row=idx, column=0, sticky="w")
+            self.labels[attr] = lbl
             var = tk.StringVar(value=getattr(self._config_default, attr))
             entry = ttk.Entry(frame_principal, textvariable=var, width=32)
             entry.grid(row=idx, column=1, sticky="ew", pady=2)
@@ -183,12 +187,25 @@ class PainelAutomacao(tk.Tk):
         check_frame.grid(row=extra_row, column=0, columnspan=2, sticky="w")
 
         self.inputs["limpar"] = tk.BooleanVar(value=self._config_default.limpar)
-        chk_limpar = ttk.Checkbutton(check_frame, variable=self.inputs["limpar"], text="Limpar? (S/N)")
-        chk_limpar.grid(row=0, column=0, padx=(0, 16), sticky="w")
+        self.btn_limpar_toggle = ttk.Checkbutton(
+            check_frame,
+            variable=self.inputs["limpar"],
+            text="Limpar? (S/N)",
+        )
+        self.btn_limpar_toggle.grid(row=0, column=0, padx=(0, 16), sticky="w")
 
         self.inputs["mult_Uz"] = tk.BooleanVar(value=self._config_default.mult_Uz)
         chk_mult = ttk.Checkbutton(check_frame, variable=self.inputs["mult_Uz"], text="Multi UZ? (S/N)")
         chk_mult.grid(row=0, column=1, sticky="w")
+
+        self.inputs["devolucao"] = tk.BooleanVar(value=self._config_default.devolucao)
+        chk_devolucao = ttk.Checkbutton(
+            check_frame,
+            variable=self.inputs["devolucao"],
+            text="Devolução? (S/N)",
+            command=self._on_devolucao_toggle,
+        )
+        chk_devolucao.grid(row=0, column=2, padx=(16, 0), sticky="w")
 
         frame_principal.columnconfigure(1, weight=1)
 
@@ -250,6 +267,8 @@ class PainelAutomacao(tk.Tk):
         frame_log.rowconfigure(0, weight=1)
         frame_log.columnconfigure(0, weight=1)
 
+        self._on_devolucao_toggle()
+
     def _limpar_log(self) -> None:
         self.text_log.configure(state="normal")
         self.text_log.delete("1.0", tk.END)
@@ -271,6 +290,21 @@ class PainelAutomacao(tk.Tk):
         finally:
             self.after(100, self._poll_log_queue)
 
+    def _on_devolucao_toggle(self) -> None:
+        label = self.labels.get("data_ajuste")
+        if not label:
+            return
+        devolucao_ativa = self.inputs["devolucao"].get()
+        if devolucao_ativa:
+            label.configure(text="UZ sem apanha")
+            self.inputs["limpar"].set(False)
+            if self.btn_limpar_toggle:
+                self.btn_limpar_toggle.configure(state=tk.DISABLED)
+        else:
+            label.configure(text="Data do ajuste")
+            if self.btn_limpar_toggle:
+                self.btn_limpar_toggle.configure(state=tk.NORMAL)
+
     def _start_automation(self) -> None:
         if self.running:
             return
@@ -282,6 +316,7 @@ class PainelAutomacao(tk.Tk):
             endereco=self.inputs["endereco"].get(),
             limpar=self.inputs["limpar"].get(),
             mult_Uz=self.inputs["mult_Uz"].get(),
+            devolucao=self.inputs["devolucao"].get(),
             unitizador=self.inputs["unitizador"].get(),
             data_ajuste=self.inputs["data_ajuste"].get(),
             aplicativo=self.inputs["aplicativo"].get(),
@@ -302,7 +337,12 @@ class PainelAutomacao(tk.Tk):
         stream = StreamToQueue(self.log_queue)
         with contextlib.redirect_stdout(stream), contextlib.redirect_stderr(stream):
             try:
-                executor = executar_ajuste_mult_UZ if config.mult_Uz else executar_ajuste
+                if config.devolucao:
+                    executor = executar_matar_UZ
+                elif config.mult_Uz:
+                    executor = executar_ajuste_mult_UZ
+                else:
+                    executor = executar_ajuste
                 sucesso = executor(config, logger=self.logger, control=control)
                 if sucesso:
                     self.logger.info("Automação concluída com sucesso.")

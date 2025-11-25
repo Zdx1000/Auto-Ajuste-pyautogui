@@ -4,7 +4,7 @@ from typing import Optional
 from threading import Event
 
 from init.BKP import AnaliseImg
-from init.AutomacaoGUI import AutomacaoGUI, AutomacaoGUI_mult_UZ
+from init.AutomacaoGUI import AutomacaoGUI, AutomacaoGUI_mult_UZ, MatarUnitizador
 import pygetwindow as gw
 import pyautogui
 import time
@@ -43,6 +43,7 @@ class ConfigAutomacao:
     endereco: str = ""
     limpar: bool = True
     mult_Uz: bool = False
+    devolucao: bool = False
     unitizador: str = ""
     data_ajuste: str = ""
     aplicativo: str = "Advantage Virtual Terminal"
@@ -340,10 +341,111 @@ def executar_ajuste_mult_UZ(
     logger.info("Processo finalizado.")
     return True
 
+def executar_matar_UZ(
+    config: ConfigAutomacao,
+    logger: logging.Logger | None = None,
+    control: AutomationControl | None = None,
+) -> bool:
+    logger = logger or logging.getLogger(__name__)
+
+    servidor_auto = AutomateClient(config.aplicativo)
+    gui = MatarUnitizador(config.aplicativo)
+
+    def _wait(stage: str) -> bool:
+        if control:
+            control.wait_if_paused()
+            if control.should_stop():
+                logger.info("Automação interrompida pelo usuário durante %s.", stage)
+                return True
+        return False
+
+    if _wait("o início do processo"):
+        return False
+
+    if not servidor_auto.verificar_login("USUARIO"):
+        logger.warning("Tela de login não detectada.")
+        return False
+    logger.info("Modo devolução selecionado.")
+    logger.info("Login detectado, tentando logar...")
+    login_ok = gui.login_Withjump(usuario=config.usuario, senha=config.senha, patrimonio=config.patrimonio)
+
+    if not login_ok:
+        logger.error("Falha ao enviar credenciais de login.")
+        return False
+
+    if servidor_auto.verificar_erro("invalido"):
+        logger.error("Erro de login detectado.")
+        return False
+
+    if _wait("o ajuste de endereço"):
+        return False
+    
+    gui.coleta_dirigida(login_ok)
+    logger.info("Coleta dirigida realizada.")
+
+    gui.alocar_endereco(config.endereco)
+    logger.info("Endereço alocado.")
+
+    gui.alocar_Unitizador(config.unitizador)
+    logger.info("Unitizador alocado.")
+
+    gui.definir_uz_sem_apanha(config.data_ajuste)
+    if gui.uz_semap:
+        logger.info("UZ sem apanha definida: %s", gui.uz_semap)
+    else:
+        logger.warning("Nenhum valor informado para UZ sem apanha; campo ficará em branco.")
+
+    validador_de_conclusao = False
+    inicio_espera = time.monotonic()
+    while not validador_de_conclusao:
+        if _wait("a preparação da devolução"):
+            return False
+        if time.monotonic() - inicio_espera > 60:
+            logger.error("Tempo limite ao aguardar a tela de conclusão.")
+            return False
+        if servidor_auto.verificar_erro("Concluir"):
+            validador_de_conclusao = True
+        else:
+            time.sleep(0.5)
+
+    gui.precisar_f3(validador_de_conclusao)
+    logger.info("Processo de devolução iniciado.")
+
+    itens, enderecos = gui.ajudar_itens(True)
+    for cont, (item, endereco) in enumerate(zip(itens, enderecos), start=1):
+        if _wait(f"o processamento do item {item}"):
+            return False
+        if cont < len(itens):  # se for o ultimo item não escrever esta parte
+            gui.loop_matar_item(item)
+            logger.info("[%s] Processando item %s com endereço %s", cont, item, endereco)
+            time.sleep(0.5)
+
+        gui.loop_matar_endereco(endereco)
+        logger.info("Endereço %s processado para o item %s", endereco, item)
+        time.sleep(1)
+
+        if servidor_auto.verificar_erro("ProxUOM"):
+            gui.precisar_f4()
+            time.sleep(0.3)
+        if servidor_auto.verificar_erro("destino"):
+            if gui.uz_semap:
+                logger.info("Confirmando devolução do item %s para a UZ %s", item, gui.uz_semap)
+                gui.localizar_uz_deixar()
+            else:
+                logger.warning("Solicitada confirmação de destino, mas UZ sem apanha está vazia.")
+
+    logger.info("Processo finalizado.")
+    gui.precisar_enter()
+    return True 
+
+
 def main(config: ConfigAutomacao | None = None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(message)s")
     cfg = config or obter_config_padrao()
-    executor = executar_ajuste_mult_UZ if cfg.mult_Uz else executar_ajuste
+    if cfg.devolucao:
+        executor = executar_matar_UZ
+    else:
+        executor = executar_ajuste_mult_UZ if cfg.mult_Uz else executar_ajuste
     executor(cfg)
 
 
