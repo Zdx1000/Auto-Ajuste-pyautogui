@@ -310,6 +310,15 @@ class MatarUnitizador:
             pyautogui.press('enter')
             sleep(0.3)
 
+    def loop_ajuste_dual_codigo(self, item):
+        analise = AnaliseImg(texto_alvo="")
+        numero = analise.verifica_mult(item=str(item))
+        if numero:
+            pyautogui.write(numero, interval=0.1)
+            pyautogui.press('enter')
+            sleep(0.5)
+        return numero
+
     def loop_matar_item(self, item) -> None:
         pyautogui.write(f'{item}', interval=0.3)
         pyautogui.press('enter')

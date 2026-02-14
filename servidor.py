@@ -420,6 +420,12 @@ def executar_matar_UZ(
             logger.info("[%s] Processando item %s com endereço %s", cont, item, endereco)
             time.sleep(0.5)
 
+        if servidor_auto.verificar_erro("ESCOLHA"):
+            if _wait("a seleção da linha do item"):
+                return False
+            valor = gui.loop_ajuste_dual_codigo(item)
+            logger.info("Linha de item %s selecionada -> número %s", item, valor or "não encontrado")
+
         gui.loop_matar_endereco(endereco)
         logger.info("Endereço %s processado para o item %s", endereco, item)
         time.sleep(1)
