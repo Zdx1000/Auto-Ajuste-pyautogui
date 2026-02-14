@@ -3,10 +3,12 @@ import io
 import logging
 import queue
 import threading
+from datetime import datetime
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import filedialog, ttk, messagebox
 from pathlib import Path
 import sys
+from openpyxl import Workbook
 
 from servidor import (
     ConfigAutomacao,
@@ -228,6 +230,14 @@ class PainelAutomacao(tk.Tk):
         )
         self.btn_limpar.grid(row=0, column=1)
 
+        self.btn_exportar = ttk.Button(
+            botoes,
+            text="Exportar log (Excel)",
+            command=self._exportar_log_excel,
+            style="Secondary.TButton",
+        )
+        self.btn_exportar.grid(row=0, column=2, padx=(8, 0))
+
         self.btn_pause = ttk.Button(
             botoes,
             text="⏸ Pausar automação",
@@ -235,7 +245,7 @@ class PainelAutomacao(tk.Tk):
             state=tk.DISABLED,
             style="Warning.TButton",
         )
-        self.btn_pause.grid(row=0, column=2, padx=(8, 8))
+        self.btn_pause.grid(row=0, column=3, padx=(8, 8))
 
         self.btn_stop = ttk.Button(
             botoes,
@@ -244,7 +254,7 @@ class PainelAutomacao(tk.Tk):
             state=tk.DISABLED,
             style="Danger.TButton",
         )
-        self.btn_stop.grid(row=0, column=3)
+        self.btn_stop.grid(row=0, column=4)
 
         frame_log = ttk.LabelFrame(self, text="Logs", padding=8)
         frame_log.grid(row=1, column=0, padx=16, pady=(0, 16), sticky="nsew")
@@ -273,6 +283,50 @@ class PainelAutomacao(tk.Tk):
         self.text_log.configure(state="normal")
         self.text_log.delete("1.0", tk.END)
         self.text_log.configure(state="disabled")
+
+    @staticmethod
+    def _separar_linha_log(linha: str) -> tuple[str, str]:
+        if " - " in linha:
+            horario, mensagem = linha.split(" - ", 1)
+            return horario.strip(), mensagem.strip()
+        return "", linha.strip()
+
+    def _exportar_log_excel(self) -> None:
+        conteudo = self.text_log.get("1.0", tk.END).strip()
+        if not conteudo:
+            messagebox.showinfo("Exportar log", "Nao ha logs para exportar.")
+            return
+
+        arquivo_padrao = f"log_automacao_{datetime.now():%Y%m%d_%H%M%S}.xlsx"
+        caminho = filedialog.asksaveasfilename(
+            title="Exportar log para Excel",
+            defaultextension=".xlsx",
+            filetypes=[("Excel Workbook", "*.xlsx")],
+            initialfile=arquivo_padrao,
+        )
+        if not caminho:
+            return
+
+        try:
+            workbook = Workbook()
+            planilha = workbook.active
+            planilha.title = "Logs"
+            planilha.append(["Linha", "Horario", "Mensagem"])
+
+            for indice, linha in enumerate(conteudo.splitlines(), start=1):
+                horario, mensagem = self._separar_linha_log(linha)
+                planilha.append([indice, horario, mensagem])
+
+            planilha.column_dimensions["A"].width = 10
+            planilha.column_dimensions["B"].width = 12
+            planilha.column_dimensions["C"].width = 120
+
+            workbook.save(caminho)
+            self.logger.info("Log exportado para %s", caminho)
+            messagebox.showinfo("Exportar log", f"Log exportado com sucesso:\n{caminho}")
+        except Exception as exc:  # pragma: no cover - falha de IO/permissao
+            self.logger.exception("Falha ao exportar log: %s", exc)
+            messagebox.showerror("Exportar log", f"Falha ao exportar log:\n{exc}")
 
     def _append_log(self, message: str) -> None:
         self.text_log.configure(state="normal")
